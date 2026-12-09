@@ -73,7 +73,7 @@ class FunASRNanoEngine:
                 pass
             self._model = None
 
-    def transcribe(self, audio: np.ndarray) -> dict | None:
+    def transcribe(self, audio: np.ndarray, hotwords: tuple[str, ...] = ()) -> dict | None:
         """Transcribe audio segment (float32, 16kHz mono)."""
         tmp = tempfile.mktemp(suffix=".wav")
         try:
@@ -84,7 +84,12 @@ class FunASRNanoEngine:
                 wf.setframerate(16000)
                 wf.writeframes(audio_16bit.tobytes())
 
-            kwargs = {"input": [tmp], "batch_size": 1, "disable_pbar": True}
+            kwargs = {
+                "input": [tmp],
+                "batch_size": 1,
+                "disable_pbar": True,
+                "hotwords": list(hotwords),
+            }
             if self.language:
                 kwargs["language"] = self.language
 

@@ -61,6 +61,7 @@ from PyQt6.QtCore import QTimer, Qt
 
 from subtitle_overlay import SubtitleOverlay
 from subtitle_window import SubtitleWindow
+from obs_subtitles import ObsSubtitleServer
 from log_window import LogWindow
 from control_panel import (
     ControlPanel,
@@ -194,6 +195,7 @@ class LiveTranslateApp:
         self._asr_pending_lock = threading.Lock()
         self._asr_pending_language = _NO_PENDING
         self._asr_pending_padding = {}
+        self._asr_hotwords = ()
         # Auto-restart bookkeeping for a worker that dies mid-session. _asr_generation
         # is bumped on every (de)activation so a slow background (re)start can detect
         # that a newer engine switch superseded it and discard its stale worker.
@@ -223,6 +225,7 @@ class LiveTranslateApp:
         )
         self._overlay = None
         self._subwin = None
+        self._obs_subtitles = ObsSubtitleServer()
         self._panel = None
         self._capture_thread = None
         self._asr_thread = None
@@ -283,6 +286,8 @@ class LiveTranslateApp:
 
     def _on_settings_changed(self, settings):
         self._vad.update_settings(settings)
+        if "asr_hotwords" in settings:
+            self._asr_hotwords = tuple(settings["asr_hotwords"])
         if "style" in settings and self._overlay:
             self._overlay.apply_style(settings["style"])
         if "asr_language" in settings:
@@ -329,6 +334,26 @@ class LiveTranslateApp:
             self._translator.set_timeout(settings["timeout"])
         if "auto_save_transcript" in settings:
             self._transcript.set_enabled(settings["auto_save_transcript"])
+        if self._panel:
+            self._apply_obs_settings(settings)
+
+    def _apply_obs_settings(self, settings):
+        subtitle_settings = settings.get("subtitle_mode") or {}
+        self._obs_subtitles.configure(
+            settings.get("obs_show_original", True),
+            subtitle_settings.get("auto_hide_timeout", 5),
+        )
+        if not settings.get("obs_enabled", False):
+            self._obs_subtitles.stop()
+            self._panel.set_obs_source()
+            return
+        try:
+            url = self._obs_subtitles.start(after_msg_id=self._msg_id)
+        except OSError as e:
+            log.warning("Could not start OBS browser source: %s", e)
+            self._panel.set_obs_source(error=str(e))
+        else:
+            self._panel.set_obs_source(url)
 
     def _mark_asr_unavailable(self, reason: str, client=None):
         with self._asr_lock:
@@ -852,6 +877,8 @@ class LiveTranslateApp:
             funasr_key = self._funasr_model_key
         try:
             self._apply_pending_asr_settings(client, asr_type, funasr_key)
+            if self._asr_hotwords and asr_type != "remote-whisper":
+                kwargs["hotwords"] = self._asr_hotwords
             result = client.transcribe(audio, **kwargs)
         except (ASRWorkerExited, ASRWorkerTimeout) as exc:
             asr_ms = (time.perf_counter() - asr_start) * 1000
@@ -1094,6 +1121,7 @@ class LiveTranslateApp:
             cost = self._compute_cost()
             log.info(f"Translate ({tl_ms:.0f}ms): {translated}")
             if translated:
+                self._obs_subtitles.publish(msg_id, text, translated)
                 self._transcript.write_translation(msg_id, translated)
             else:
                 self._transcript.finalize_no_translation(msg_id)
@@ -1321,6 +1349,7 @@ class LiveTranslateApp:
 
         if source_lang == target_lang:
             log.info(f"Same language ({source_lang}), no translation")
+            self._obs_subtitles.publish(msg_id, original_text, original_text)
             self._transcript.finalize_no_translation(msg_id)
             if self._overlay:
                 self._overlay.update_translation(msg_id, "", 0)
@@ -1558,6 +1587,7 @@ class LiveTranslateApp:
 
         if source_lang == target_lang:
             log.info(f"Same language ({source_lang}), no translation")
+            self._obs_subtitles.publish(msg_id, original_text, original_text)
             self._transcript.finalize_no_translation(msg_id)
             if self._overlay:
                 self._overlay.update_translation(msg_id, "", 0)
@@ -1869,6 +1899,7 @@ def main():
     live_trans.set_overlay(overlay)
     live_trans.set_subtitle_window(subwin)
     live_trans.set_panel(panel)
+    app.aboutToQuit.connect(live_trans._obs_subtitles.stop)
 
     def _deferred_init():
         panel._apply_settings()

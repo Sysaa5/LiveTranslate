@@ -111,6 +111,8 @@ def _transcribe(engine, payload: dict):
     signature = inspect.signature(engine.transcribe)
     if "word_timestamps" in signature.parameters:
         kwargs["word_timestamps"] = bool(payload.get("word_timestamps", False))
+    if "hotwords" in signature.parameters and payload.get("hotwords"):
+        kwargs["hotwords"] = payload["hotwords"]
     return engine.transcribe(audio, **kwargs)
 
 

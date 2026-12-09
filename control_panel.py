@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QColorDialog,
     QComboBox,
     QDoubleSpinBox,
@@ -20,6 +22,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSlider,
     QSpinBox,
@@ -41,6 +44,7 @@ from model_manager import (
     _WHISPER_SIZES,
     dir_size,
     funasr_model_options,
+    funasr_profile,
     funasr_supports_padding,
     format_size,
     get_cache_entries,
@@ -404,7 +408,6 @@ class ControlPanel(QWidget):
         self._asr_engine.currentIndexChanged.connect(
             self._on_engine_changed_whisper_vis
         )
-        self._on_engine_changed_whisper_vis(engine_idx)
         self._update_whisper_size_label()
 
         # Remote ASR server URL — only visible when engine is Remote Whisper
@@ -418,7 +421,20 @@ class ControlPanel(QWidget):
         self._remote_url_edit.editingFinished.connect(self._auto_save)
         remote_layout.addWidget(self._remote_url_edit, 1)
         layout.addWidget(self._remote_group)
-        self._remote_group.setVisible(engine_idx == 3)
+
+        hotwords_group = QGroupBox(t("group_asr_hotwords"))
+        hotwords_layout = QVBoxLayout(hotwords_group)
+        self._asr_hotwords_edit = QPlainTextEdit()
+        self._asr_hotwords_edit.setMaximumHeight(82)
+        self._asr_hotwords_edit.setPlaceholderText(t("asr_hotwords_placeholder"))
+        self._asr_hotwords_edit.setPlainText("\n".join(s.get("asr_hotwords") or []))
+        self._asr_hotwords_edit.textChanged.connect(self._auto_save)
+        hotwords_layout.addWidget(self._asr_hotwords_edit)
+        self._asr_hotwords_hint = QLabel()
+        self._asr_hotwords_hint.setWordWrap(True)
+        hotwords_layout.addWidget(self._asr_hotwords_hint)
+        layout.addWidget(hotwords_group)
+        self._on_engine_changed_whisper_vis(engine_idx)
 
         mode_group = QGroupBox(t("group_vad_mode"))
         mode_layout = QVBoxLayout(mode_group)
@@ -941,10 +957,51 @@ class ControlPanel(QWidget):
     # ── Subtitle Tab ──
 
     def _create_subtitle_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        obs_group = QGroupBox(t("obs_browser_source"))
+        obs_layout = QGridLayout(obs_group)
+        self._obs_enabled = QCheckBox(t("obs_enable"))
+        self._obs_enabled.setChecked(self._current_settings.get("obs_enabled", False))
+        self._obs_show_original = QCheckBox(t("obs_show_original"))
+        self._obs_show_original.setChecked(
+            self._current_settings.get("obs_show_original", True)
+        )
+        self._obs_enabled.toggled.connect(self._auto_save)
+        self._obs_show_original.toggled.connect(self._auto_save)
+        obs_layout.addWidget(self._obs_enabled, 0, 0)
+        obs_layout.addWidget(self._obs_show_original, 0, 1)
+
+        self._obs_url = QLineEdit()
+        self._obs_url.setReadOnly(True)
+        self._obs_copy = QPushButton(t("obs_copy_url"))
+        self._obs_copy.clicked.connect(
+            lambda: QApplication.clipboard().setText(self._obs_url.text())
+        )
+        self._obs_copy.setEnabled(False)
+        obs_layout.addWidget(self._obs_url, 1, 0)
+        obs_layout.addWidget(self._obs_copy, 1, 1)
+        obs_layout.setColumnStretch(0, 1)
+
+        self._obs_hint = QLabel(t("obs_browser_hint"))
+        self._obs_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self._obs_hint.setWordWrap(True)
+        obs_layout.addWidget(self._obs_hint, 2, 0, 1, 2)
+        layout.addWidget(obs_group)
+
         subtitle_settings = self._current_settings.get("subtitle_mode") or {}
         self._subtitle_widget = SubtitleSettingsWidget(subtitle_settings)
         self._subtitle_widget.settings_changed.connect(self._on_subtitle_settings_changed)
-        return self._subtitle_widget
+        layout.addWidget(self._subtitle_widget)
+        return tab
+
+    def set_obs_source(self, url="", error=None):
+        self._obs_url.setText(url)
+        self._obs_copy.setEnabled(bool(url))
+        self._obs_hint.setText(
+            t("obs_start_error").format(error=error) if error else t("obs_browser_hint")
+        )
 
     def _on_subtitle_settings_changed(self, s):
         self._current_settings["subtitle_mode"] = s
@@ -1133,6 +1190,13 @@ class ControlPanel(QWidget):
             self._sensevoice_pad_seconds.setVisible(show_funasr_pad)
         if hasattr(self, "_remote_group"):
             self._remote_group.setVisible(index == 3)
+        supports_hotwords = index == 0 or (
+            is_funasr
+            and funasr_profile(self._selected_funasr_model())["family"] == "funasr-nano"
+        )
+        self._asr_hotwords_hint.setText(
+            t("asr_hotwords_help" if supports_hotwords else "asr_hotwords_unsupported")
+        )
         # Resize window to fit content after whisper group visibility change
         QTimer.singleShot(0, self._fit_height)
 
@@ -1441,6 +1505,10 @@ class ControlPanel(QWidget):
 
     def _apply_settings(self):
         self._current_settings["asr_language"] = self._get_asr_lang_code()
+        entries = re.split(r"[,，、\n]+", self._asr_hotwords_edit.toPlainText())
+        self._current_settings["asr_hotwords"] = list(
+            dict.fromkeys(filter(None, (entry.strip() for entry in entries)))
+        )
         engine_map = {
             0: "whisper",
             1: "funasr",
@@ -1487,6 +1555,8 @@ class ControlPanel(QWidget):
         if prompt_text:
             self._current_settings["system_prompt"] = prompt_text
         self._current_settings["timeout"] = self._timeout_spin.value()
+        self._current_settings["obs_enabled"] = self._obs_enabled.isChecked()
+        self._current_settings["obs_show_original"] = self._obs_show_original.isChecked()
         if hasattr(self, "_incremental_asr_cb"):
             self._on_timing_changed()
         if hasattr(self, "_auto_save_transcript_cb"):

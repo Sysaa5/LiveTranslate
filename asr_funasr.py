@@ -60,5 +60,7 @@ class FunASREngine:
         if hasattr(self._engine, "unload"):
             self._engine.unload()
 
-    def transcribe(self, audio: np.ndarray) -> dict | None:
+    def transcribe(self, audio: np.ndarray, hotwords: tuple[str, ...] = ()) -> dict | None:
+        if self.family == "funasr-nano" and hotwords:
+            return self._engine.transcribe(audio, hotwords=hotwords)
         return self._engine.transcribe(audio)

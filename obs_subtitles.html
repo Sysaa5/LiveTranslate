@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LiveTranslate</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+    }
+    #captions {
+      position: absolute;
+      inset: auto 4% 6%;
+      display: grid;
+      gap: 0.22em;
+      max-height: 88%;
+      overflow: hidden;
+      color: white;
+      font: 600 clamp(18px, 3.2vw, 52px)/1.35 "Microsoft YaHei", "Yu Gothic", sans-serif;
+      text-align: center;
+      text-shadow: 0 2px 4px #000;
+      -webkit-text-stroke: 0.11em #000;
+      paint-order: stroke fill;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+      align-content: end;
+    }
+    #original { font-size: 0.75em; }
+    #captions > :empty { display: none; }
+  </style>
+</head>
+<body>
+  <main id="captions">
+    <div id="original"></div>
+    <div id="translation"></div>
+  </main>
+  <script>
+    const original = document.getElementById("original");
+    const translation = document.getElementById("translation");
+
+    function render(caption) {
+      if (original.textContent !== caption.original) original.textContent = caption.original;
+      if (translation.textContent !== caption.translation) {
+        translation.textContent = caption.translation;
+      }
+    }
+
+    async function refresh() {
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 2000);
+      let nextRefresh = 250;
+      try {
+        const response = await fetch("/caption", { signal: request.signal });
+        if (!response.ok) throw new Error(response.status);
+        render(await response.json());
+      } catch {
+        render({ original: "", translation: "" });
+        nextRefresh = 1000;
+      } finally {
+        clearTimeout(timeout);
+        setTimeout(refresh, nextRefresh);
+      }
+    }
+
+    refresh();
+  </script>
+</body>
+</html>

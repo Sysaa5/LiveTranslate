@@ -1,6 +1,7 @@
 import logging
 import gc
 import os
+from inspect import signature
 
 import numpy as np
 from faster_whisper import WhisperModel
@@ -36,6 +37,12 @@ class ASREngine:
             device_index=device_index,
             compute_type=compute_type,
             download_root=download_root,
+        )
+        # faster-whisper 1.0.0 accepts an initial prompt but has no hotwords argument.
+        self._hotwords_parameter = (
+            "hotwords"
+            if "hotwords" in signature(self._model.transcribe).parameters
+            else "initial_prompt"
         )
         self._set_input_padding(pad_seconds, log_change=False)
         log.info(f"Model loaded: {model_size} on {device} ({compute_type})")
@@ -115,23 +122,31 @@ class ASREngine:
         log.debug(f"Whisper input padded: {original_samples} -> {padded_samples} samples")
         return padded
 
-    def transcribe(self, audio: np.ndarray, word_timestamps: bool = False) -> dict | None:
+    def transcribe(
+        self,
+        audio: np.ndarray,
+        word_timestamps: bool = False,
+        hotwords: tuple[str, ...] = (),
+    ) -> dict | None:
         """Transcribe audio segment.
 
         Args:
             audio: float32 numpy array, 16kHz mono
             word_timestamps: if True, include per-word timestamps in result
+            hotwords: optional recognition hints for this audio segment
 
         Returns:
             dict with 'text', 'language', 'language_name' (and 'words' if word_timestamps) or None.
         """
         audio_input = self._prepare_audio_input(audio)
+        hints = {self._hotwords_parameter: ", ".join(hotwords)} if hotwords else {}
         segments, info = self._model.transcribe(
             audio_input,
             language=self.language,
             beam_size=5,
             vad_filter=False,
             word_timestamps=word_timestamps,
+            **hints,
         )
 
         text_parts = []
