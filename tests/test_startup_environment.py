@@ -12,7 +12,11 @@ def test_source_launcher_rejects_an_incomplete_environment():
     launcher = _read("start.bat")
 
     assert READY_MARKER in launcher
-    assert "setup is incomplete" in launcher
+    # 环境不完整时不能直接启动：缺 Python 或缺 ready 标记都要先走 setup 分支
+    assert 'if not exist ".venv\\scripts\\python.exe" goto setup' in launcher
+    assert f'if not exist "{READY_MARKER}" goto setup' in launcher
+    assert ":setup" in launcher
+    assert "bootstrap.ps1" in launcher
 
 
 def test_install_and_update_only_mark_verified_environments_ready():

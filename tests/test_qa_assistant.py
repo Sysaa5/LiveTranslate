@@ -1,6 +1,5 @@
 """qa_assistant / qa_window 的单元测试（不联网、不起 Qt）。"""
 
-import io
 import json
 import sys
 import zipfile
