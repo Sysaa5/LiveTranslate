@@ -105,6 +105,14 @@ Settings → Translation tab:
 | Model | `deepseek-chat` |
 | Proxy | `none` / `system` / custom URL |
 
+## OBS subtitles
+
+1. Open Settings → Subtitle in LiveTranslate, enable OBS subtitles, and click Copy URL.
+2. In OBS on the same computer, add a Browser source, leave Local file off, and paste the URL. Start with a width of 1000 and a height of 300.
+3. Play audio to see the translation on a transparent background. Use Show original text for bilingual subtitles. Captions follow the subtitle auto-hide timeout and work with the desktop subtitle window closed.
+
+If OBS opened before LiveTranslate, refresh the Browser source once the output is enabled.
+
 ## Architecture
 
 ```
