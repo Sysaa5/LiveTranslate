@@ -80,6 +80,39 @@ def test_official_openai_endpoint_sends_no_thinking_param(monkeypatch):
     assert _extra_body(translator) is None
 
 
+def test_gemini_endpoint_sends_no_thinking_param(monkeypatch):
+    """Gemini 3/4 不能关闭思考，发"关思考"参数只会被拒或无效。"""
+    translator = _make_translator(
+        monkeypatch,
+        "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "gemini-4-neon",
+    )
+
+    assert translator._thinking_style == "off"
+    assert _extra_body(translator) is None
+
+
+def test_gemini_model_id_is_detected_behind_a_proxy_endpoint(monkeypatch):
+    translator = _make_translator(
+        monkeypatch, "https://my-gateway.example.com/v1", "gemini-4-hydrogen"
+    )
+
+    assert translator._thinking_style == "off"
+    assert _extra_body(translator) is None
+
+
+def test_gemini_extra_body_passthrough_keeps_reasoning_effort(monkeypatch):
+    """Gemini 压思考预算只能靠 extra_body 显式给 reasoning_effort。"""
+    translator = _make_translator(
+        monkeypatch,
+        "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "gemini-4-neon",
+        extra_body={"reasoning_effort": "minimal"},
+    )
+
+    assert _extra_body(translator) == {"reasoning_effort": "minimal"}
+
+
 # ── explicit styles ──
 
 

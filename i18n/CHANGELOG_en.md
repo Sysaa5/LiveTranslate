@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-25
+- New "Briefing Q&A" mode: the briefing document (Word/PDF/TXT/Markdown) is preloaded into the conversation prefix at startup and the prefix cache is warmed, so a question only sends the question itself — first token in 0.4-1.5 s and a read-aloud answer in 1-3 s; open it from the tray menu or with `Ctrl+Alt+Q`, the first line is the conclusion, followed by bullet points with page/section citations and an optional "if pressed further" hint
+- Two ways to feed questions: type them, or tick "Listen" so the existing ASR picks up recognized questions automatically (only interrogative sentences, subtitle translation is unaffected)
+- Answer language is switchable (English by default / Chinese / match the question): English answers translate the Chinese briefing faithfully while keeping every number and proper noun, citing as 【Sec. 6】; switching rebuilds the prefix and re-warms the cache, so the first question is still fast
+- Documents beyond the context budget switch to BM25 retrieval automatically (relevant chunks plus neighbours); documents can be swapped, warmed and kept alive from the window
+
 ## 2026-08-17
 - Incremental ASR sentence segmentation switched from PySBD to yasbd-lib (#37): API-compatible with no behavior change, adds native rules for Korean and 16 more languages (Korean previously fell back to English rules), and is much faster on long text
 - Fixed empty translations showing up as untranslated same-language text with DeepSeek (#38): DeepSeek defaults to thinking mode ON and only accepts thinking.type=disabled to turn it off, while the previously sent enable_thinking=false is a Qwen-style flag it ignores; the model edit dialog now has a "Disable thinking" style selector (auto-detect / DeepSeek·Volcano Ark·GLM / Qwen·DashScope·SiliconFlow / self-hosted vLLM·SGLang / OpenAI·Grok reasoning_effort / do not send), auto-detect no longer sends unknown parameters to official OpenAI-style endpoints that reject them, and a diagnostic warning is logged when reasoning burns the whole token budget and returns an empty completion

@@ -84,3 +84,29 @@ subtitle:
   display_duration: 5.0
   # Window opacity (0.0 - 1.0)
   opacity: 0.95
+
+# 汇报问答（QA 助手）
+# 把汇报资料一次性预载进对话前缀，提问时只发「问题」这一小段，
+# 靠服务端前缀缓存（DeepSeek context cache / llama.cpp prompt cache /
+# vLLM prefix caching）把首字延迟压到 1 秒以内。
+# 资料路径与界面开关会存到 user_settings.json（qa_* 键），这里只是默认值。
+qa:
+  enabled: true
+  # 资料文件或文件夹；为空则在界面里手动选择
+  material_paths: []
+  # auto: 能塞进上下文就整篇预载，否则自动切检索 | full | rag
+  mode: "auto"
+  # 资料超过这个 token 数就改用检索模式
+  max_context_tokens: 40000
+  # 检索模式取回几个片段（含相邻片段）
+  rag_top_k: 6
+  rag_neighbors: 1
+  # 单次回答长度上限：要更快可以调到 220 左右
+  max_tokens: 420
+  temperature: 0.25
+  # 带上最近几轮问答，避免重复解释同一个东西
+  historical_turns: 2
+  # 全局热键（切换问答窗口）
+  hotkey: "ctrl+alt+q"
+  # 答案语言：en=英文（默认）| zh=中文 | auto=跟随提问语言
+  answer_language: "en"
