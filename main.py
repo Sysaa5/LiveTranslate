@@ -63,6 +63,7 @@ from subtitle_overlay import SubtitleOverlay
 from subtitle_window import SubtitleWindow
 from obs_subtitles import ObsSubtitleServer
 from log_window import LogWindow
+from qa_window import QAWindow
 from control_panel import (
     ControlPanel,
     SETTINGS_FILE,
@@ -227,6 +228,8 @@ class LiveTranslateApp:
         self._subwin = None
         self._obs_subtitles = ObsSubtitleServer()
         self._panel = None
+        # 「汇报问答」窗口：识别到的一句话会喂给它（是否真的提问由窗口自己判断）
+        self._qa_window = None
         self._capture_thread = None
         self._asr_thread = None
         self._asr_queue = queue.Queue(maxsize=16)
@@ -279,6 +282,19 @@ class LiveTranslateApp:
         panel.settings_changed.connect(self._on_settings_changed)
         panel.model_changed.connect(self._on_model_changed)
         panel.models_list_changed.connect(self._on_models_list_changed)
+
+    def set_qa_window(self, qa_window):
+        """挂上「汇报问答」窗口：最终识别文本会转发给它（由它决定是否提问）。"""
+        self._qa_window = qa_window
+
+    def _notify_qa_listeners(self, text: str, source_lang: str):
+        win = self._qa_window
+        if win is None or not text:
+            return
+        try:
+            win.on_asr_text(text, source_lang)
+        except Exception:
+            log.debug("QA 转发识别文本失败", exc_info=True)
 
     def _on_models_list_changed(self, models: list, active_idx: int):
         if self._overlay:
@@ -497,24 +513,34 @@ class LiveTranslateApp:
         timeout = 10
         if self._panel:
             timeout = self._panel.get_settings().get("timeout", 10)
-        self._translator = Translator(
-            api_base=model_config["api_base"],
-            api_key=model_config["api_key"],
-            model=model_config["model"],
-            target_language=self._target_language,
-            max_tokens=self._config["translation"]["max_tokens"],
-            temperature=self._config["translation"]["temperature"],
-            streaming=model_config.get("streaming", True),
-            system_prompt=prompt,
-            proxy=model_config.get("proxy", "none"),
-            no_system_role=model_config.get("no_system_role", False),
-            no_think=model_config.get("no_think", True),
-            thinking_style=model_config.get("thinking_style"),
-            json_response=model_config.get("json_response", False),
-            timeout=timeout,
-            overrides=model_config.get("overrides"),
-            extra_body=model_config.get("extra_body"),
-        )
+        try:
+            translator = Translator(
+                api_base=model_config["api_base"],
+                api_key=model_config["api_key"],
+                model=model_config["model"],
+                target_language=self._target_language,
+                max_tokens=self._config["translation"]["max_tokens"],
+                temperature=self._config["translation"]["temperature"],
+                streaming=model_config.get("streaming", True),
+                system_prompt=prompt,
+                proxy=model_config.get("proxy", "none"),
+                no_system_role=model_config.get("no_system_role", False),
+                no_think=model_config.get("no_think", True),
+                thinking_style=model_config.get("thinking_style"),
+                json_response=model_config.get("json_response", False),
+                timeout=timeout,
+                overrides=model_config.get("overrides"),
+                extra_body=model_config.get("extra_body"),
+            )
+        except Exception as e:
+            # 模型条目没填 Key（或参数非法）时不能让异常从槽里逃出去：
+            # PyQt6 对槽函数里未捕获的异常会直接 qFatal 掉整个进程。
+            log.error(
+                f"Translator init failed for '{model_config.get('name')}': {e}",
+                exc_info=True,
+            )
+            return
+        self._translator = translator
         context_turns = model_config.get(
             "context_turns", self._config["translation"].get("context_window", 0)
         )
@@ -1328,6 +1354,10 @@ class LiveTranslateApp:
         timestamp = datetime.now().strftime("%H:%M:%S")
         log.info(f"ASR [{source_lang}] ({asr_ms:.0f}ms): {original_text}")
 
+        # 汇报问答：把整句识别结果转给问答窗口（它只在开启「听提问」且
+        # 判断为问句时才真的发请求，不会影响字幕翻译）
+        self._notify_qa_listeners(original_text, source_lang)
+
         if self._overlay:
             self._overlay.add_message(
                 msg_id, timestamp, original_text, source_lang, asr_ms
@@ -1901,6 +1931,11 @@ def main():
     live_trans.set_panel(panel)
     app.aboutToQuit.connect(live_trans._obs_subtitles.stop)
 
+    # 汇报问答窗口（默认不显示，托盘菜单 / Ctrl+Alt+Q 呼出）。
+    # 构造即后台预载资料并预热前缀缓存，这样开会时一呼出就能直接问。
+    qa_window = QAWindow(config, panel, saved)
+    live_trans.set_qa_window(qa_window)
+
     def _deferred_init():
         panel._apply_settings()
         models = panel.get_settings().get("models", [])
@@ -2125,6 +2160,16 @@ def main():
     panel_action.triggered.connect(on_toggle_panel)
     menu.addAction(panel_action)
     menu.addAction(log_action)
+
+    # --- 汇报问答（QA 助手）---
+    _qa_hotkey = (config.get("qa") or {}).get("hotkey") or "Ctrl+Alt+Q"
+    qa_action = QAction(f'{t("tray_qa")}  ({_qa_hotkey.upper()})')
+
+    def on_toggle_qa():
+        qa_window.toggle()
+
+    qa_action.triggered.connect(on_toggle_qa)
+    menu.addAction(qa_action)
     menu.addSeparator()
 
     # --- Overlay submenu (click-through, topmost, auto-scroll, taskbar) ---
@@ -2318,6 +2363,10 @@ def main():
 
     def on_quit():
         live_trans.stop()
+        try:
+            qa_window.shutdown()
+        except Exception:
+            log.debug("QA 窗口关闭异常", exc_info=True)
         app.quit()
 
     quit_action.triggered.connect(on_quit)

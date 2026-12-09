@@ -143,6 +143,13 @@ THINKING_STYLES = ("auto", "deepseek", "qwen", "vllm", "openai", "off")
 _NESTED_THINKING_MODELS = ("deepseek", "glm")
 _NESTED_THINKING_ENDPOINTS = ("deepseek", "volces", "api.z.ai", "bigmodel")
 _PARAMLESS_ENDPOINTS = ("api.openai.com", "api.x.ai", "api.anthropic.com")
+# Gemini（含官方 OpenAI 兼容端点与 Vertex）无法关闭思考：
+# 官方文档明确 "Reasoning cannot be turned off for Gemini 3 or Gemini 4"，
+# 只有 2.5 系列接受 reasoning_effort="none"。所以对 Gemini 一律不发任何"关思考"
+# 参数（风格 off），真要压低思考预算用模型条目里的 extra_body
+# {"reasoning_effort": "minimal"} 显式指定。
+_GEMINI_ENDPOINTS = ("generativelanguage", "aiplatform.googleapis", "gemini-api")
+_GEMINI_MODEL_PREFIX = "gemini"
 
 
 def resolve_thinking_style(style, api_base, model) -> str:
@@ -160,6 +167,10 @@ def resolve_thinking_style(style, api_base, model) -> str:
     ):
         return "deepseek"
     if any(m in endpoint for m in _PARAMLESS_ENDPOINTS):
+        return "off"
+    if any(m in endpoint for m in _GEMINI_ENDPOINTS) or model_id.startswith(
+        _GEMINI_MODEL_PREFIX
+    ):
         return "off"
     return "qwen"
 
